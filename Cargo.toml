@@ -1,0 +1,13 @@
+[package]
+name = "abidec-static"
+version = "0.1.0"
+edition = "2021"
+authors = ["Ethan G."]
+description = "Static ABI decoder for fixed-width Ethereum return data"
+license = "MIT"
+
+[dependencies]
+
+[lib]
+name = "abidec_static"
+path = "src/lib.rs"
