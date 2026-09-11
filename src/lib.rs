@@ -206,3 +206,89 @@ fn hex_encode(bytes: &[u8]) -> String {
     }
     text
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(tail: u8) -> [u8; 32] {
+        let mut bytes = [0u8; 32];
+        bytes[31] = tail;
+        bytes
+    }
+
+    #[test]
+    fn decodes_uint_and_bool() {
+        let number = word(0x2a);
+        let flag = word(1);
+        let data = format!("0x{}{}", hex_encode(&number), hex_encode(&flag));
+        let types = parse_types("uint256,bool").unwrap();
+        let values = decode(&types, &data).unwrap();
+        assert_eq!(values[0], Value::Uint256(number));
+        assert_eq!(values[1], Value::Bool(true));
+    }
+
+    #[test]
+    fn decodes_address_and_checks_padding() {
+        let mut encoded = [0u8; 32];
+        for byte in &mut encoded[12..] {
+            *byte = 0x11;
+        }
+        let types = parse_types("address").unwrap();
+        let values = decode(&types, &format!("0x{}", hex_encode(&encoded))).unwrap();
+        let mut expected = [0u8; 20];
+        expected.fill(0x11);
+        assert_eq!(values[0], Value::Address(expected));
+
+        let mut bad = [0u8; 32];
+        bad[0] = 1;
+        assert_eq!(
+            decode(&types, &format!("0x{}", hex_encode(&bad))),
+            Err(AbiError::AddressPadding)
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_length() {
+        let types = parse_types("uint256").unwrap();
+        assert_eq!(
+            decode(&types, "0x00"),
+            Err(AbiError::Truncated {
+                expected: 32,
+                actual: 1
+            })
+        );
+        let data = format!("0x{}{}", hex_encode(&[0u8; 32]), hex_encode(&[0u8; 32]));
+        assert_eq!(
+            decode(&types, &data),
+            Err(AbiError::TrailingData {
+                expected: 32,
+                actual: 64
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_bad_bool_and_hex() {
+        let mut flag = [0u8; 32];
+        flag[31] = 2;
+        let types = parse_types("bool").unwrap();
+        assert_eq!(
+            decode(&types, &format!("0x{}", hex_encode(&flag))),
+            Err(AbiError::BoolValue(2))
+        );
+        assert_eq!(parse_types("uint256,,bool"), Err(AbiError::EmptyTypes));
+        assert_eq!(decode(&types, "0x0"), Err(AbiError::OddHexLength));
+        assert_eq!(decode(&types, "0xzz"), Err(AbiError::InvalidHex('z')));
+    }
+
+    #[test]
+    fn renders_values() {
+        let number = word(0x2a);
+        assert_eq!(
+            Value::Uint256(number).to_string(),
+            format!("0x{}", hex_encode(&number))
+        );
+        assert_eq!(Value::Bool(false).to_string(), "false");
+    }
+}
